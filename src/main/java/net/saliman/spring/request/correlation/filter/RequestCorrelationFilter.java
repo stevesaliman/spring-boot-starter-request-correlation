@@ -30,6 +30,7 @@ import net.saliman.spring.request.correlation.support.RequestCorrelationProperti
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.util.AntPathMatcher;
 import org.springframework.util.Assert;
 
 import java.io.IOException;
@@ -47,6 +48,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * they don't contain the correlation headers, it creates new identifiers and stores them both as
  * request headers and also as a request attribute for use by any future outgoing request from the
  * application.
+ * <p>
+ * Requests whose path (without the context path) matches one of the Ant-style patterns in the
+ * {@code excluded-paths} property bypass this filter entirely: no ids are generated, no
+ * interceptors are called, and no headers are added.
  *
  * @author Jakub Narloch
  * @author Souris Stathis
@@ -65,6 +70,12 @@ public class RequestCorrelationFilter implements Filter {
 
 	/** The request correlation properties. */
 	private final RequestCorrelationProperties properties;
+
+	/** The matcher used to check request paths against the excluded paths. */
+	private final AntPathMatcher pathMatcher = new AntPathMatcher();
+
+	/** The Ant-style patterns of the paths that should not be correlated. */
+	private final List<String> excludedPaths;
 
 	/**
 	 * Creates new instance of {@link RequestCorrelationFilter} class.
@@ -86,6 +97,8 @@ public class RequestCorrelationFilter implements Filter {
 		this.correlationIdGenerator = correlationIdGenerator;
 		this.interceptors = interceptors;
 		this.properties = properties;
+		this.excludedPaths = properties.getExcludedPaths() == null ?
+				Collections.emptyList() : new ArrayList<>(properties.getExcludedPaths());
 	}
 
 	/**
@@ -129,6 +142,13 @@ public class RequestCorrelationFilter implements Filter {
 	 */
 	private void doHttpFilter(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws IOException, ServletException {
 
+		// requests to excluded paths bypass correlation entirely
+		if ( isExcluded(request) ) {
+			logger.debug("Skipping request correlation for excluded path: {}", request.getRequestURI());
+			chain.doFilter(request, response);
+			return;
+		}
+
 		// retrieve the correlation session id
 		String sessionId = getSessionId(request);
 
@@ -162,6 +182,32 @@ public class RequestCorrelationFilter implements Filter {
 		} finally {
 			triggerInterceptorsCleanup(sessionId, requestId);
 		}
+	}
+
+	/**
+	 * Determines whether the request path, without the context path, matches any excluded path.
+	 *
+	 * @param request the http servlet request
+	 * @return {@code true} if the request should not be correlated
+	 */
+	private boolean isExcluded(HttpServletRequest request) {
+		if ( excludedPaths.isEmpty() ) {
+			return false;
+		}
+		String path = request.getRequestURI();
+		if ( path == null ) {
+			return false;
+		}
+		final String contextPath = request.getContextPath();
+		if ( StringUtils.isNotEmpty(contextPath) && path.startsWith(contextPath) ) {
+			path = path.substring(contextPath.length());
+		}
+		for ( String pattern : excludedPaths ) {
+			if ( pathMatcher.match(pattern, path) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**

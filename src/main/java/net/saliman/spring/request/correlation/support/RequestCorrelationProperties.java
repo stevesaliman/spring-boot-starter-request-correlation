@@ -16,6 +16,9 @@ package net.saliman.spring.request.correlation.support;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.core.Ordered;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * The request correlation properties.  These properties can be in the application.properties file
  * to override the default behavior of this starter.
@@ -48,6 +51,21 @@ public class RequestCorrelationProperties {
     private String sessionHeaderName = RequestCorrelationConsts.SESSION_HEADER_NAME;
     /** Header name for the request id. Defaults to "X-Request-Id" */
     private String requestHeaderName = RequestCorrelationConsts.REQUEST_HEADER_NAME;
+
+    /**
+     * Ant-style path patterns (for example, {@code /management/**}) for requests that should not be
+     * correlated.  Patterns are matched against the request path without the context path.  A
+     * request that matches any pattern bypasses request correlation entirely: no ids are generated
+     * (so the default generator will not create an HTTP session), no interceptors are called, and
+     * no headers are added.
+     * <p>
+     * Because the default id generator creates an HTTP session to get a session id, excluding paths
+     * like health checks stops them from creating a session on every call, which matters a lot when
+     * sessions are stored in an external store like Hazelcast or Redis.
+     * <p>
+     * Defaults to an empty list, meaning nothing is excluded.
+     */
+    private List<String> excludedPaths = new ArrayList<>();
 
     /**
      * Creates new instance of {@link RequestCorrelationProperties} class.
@@ -111,5 +129,24 @@ public class RequestCorrelationProperties {
 
     public void setFilterOrderFrom(FilterOrderOffset filterOrderFrom) {
         this.filterOrderFrom = filterOrderFrom;
+    }
+
+    /**
+     * Retrieves the Ant-style path patterns of the requests that should not be correlated.
+     *
+     * @return the excluded path patterns
+     */
+    public List<String> getExcludedPaths() {
+        return excludedPaths;
+    }
+
+    /**
+     * Sets the Ant-style path patterns of the requests that should not be correlated.  The patterns
+     * are matched against the request path without the context path.
+     *
+     * @param excludedPaths the excluded path patterns
+     */
+    public void setExcludedPaths(List<String> excludedPaths) {
+        this.excludedPaths = excludedPaths;
     }
 }

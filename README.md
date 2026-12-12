@@ -114,6 +114,9 @@ request:
     session-header-name: X-Session-Id
     # sets the header name to be used for request identification (X-Request-Id by default)
     request-header-name: X-Request-Id
+    # Ant-style paths that bypass request correlation entirely (empty by default)
+    excluded-paths:
+      - /management/**
     client:
       http:
         # enables the RestTemplate header propagation (true by default)
@@ -123,6 +126,13 @@ request:
         enabled: true
 
 ```
+
+The `excluded-paths` property is a list of Ant-style patterns that are matched against the request
+path, without the context path.  Requests that match any pattern bypass the filter completely: no
+ids are generated, no interceptors are called, and no headers are added.  This is useful for health
+checks and other management calls.  Because the default id generator creates an HTTP session to get
+a session id, excluding these paths keeps health checks from creating a session on every call,
+which matters a lot when sessions are stored in an external store like Hazelcast or Redis.
 
 Note that the above example shows a configuration that will put the Request Correlation filter after
 the Spring Session filter (at highest precedence + 102).  Failing to set these values will result in

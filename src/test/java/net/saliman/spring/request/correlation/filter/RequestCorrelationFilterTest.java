@@ -29,13 +29,21 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.mockito.Matchers.any;
+import static org.mockito.Matchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyZeroInteractions;
 
 /**
  * Tests the {@link RequestCorrelationFilter} class.
@@ -163,5 +171,122 @@ public class RequestCorrelationFilterTest {
 
         verify(interceptor).afterCorrelationIdSet(sessionId, requestId);
         verify(interceptor).cleanUp(sessionId, requestId);
+    }
+
+    @Test
+    public void shouldBypassExcludedPath() throws IOException, ServletException {
+
+        // given
+        final CorrelationIdGenerator mockGenerator = mock(CorrelationIdGenerator.class);
+        final RequestCorrelationInterceptor interceptor = mock(RequestCorrelationInterceptor.class);
+        interceptors.add(interceptor);
+        properties.setExcludedPaths(Arrays.asList("/management/**"));
+        instance = new RequestCorrelationFilter(mockGenerator, interceptors, properties);
+        final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/management/health");
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final MockFilterChain chain = new MockFilterChain();
+
+        // when
+        instance.doFilter(request, response, chain);
+
+        // then
+        verifyZeroInteractions(mockGenerator);
+        verify(interceptor, never()).afterCorrelationIdSet(anyString(), anyString());
+        verify(interceptor, never()).cleanUp(anyString(), anyString());
+        assertNull(request.getSession(false));
+        assertNull(request.getAttribute(RequestCorrelationConsts.ATTRIBUTE_NAME));
+        assertSame(request, chain.getRequest());
+    }
+
+    @Test
+    public void shouldStillCorrelateNonExcludedPath() throws IOException, ServletException {
+
+        // given
+        properties.setExcludedPaths(Arrays.asList("/management/**"));
+        instance = new RequestCorrelationFilter(generator, interceptors, properties);
+        final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/things");
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final MockFilterChain chain = new MockFilterChain();
+
+        // when
+        instance.doFilter(request, response, chain);
+
+        // then
+        assertNotSame(request, chain.getRequest());
+        assertNotNull(request.getAttribute(RequestCorrelationConsts.ATTRIBUTE_NAME));
+        assertNotNull(((HttpServletRequest) chain.getRequest()).getHeader(RequestCorrelationConsts.SESSION_HEADER_NAME));
+        assertNotNull(((HttpServletRequest) chain.getRequest()).getHeader(RequestCorrelationConsts.REQUEST_HEADER_NAME));
+    }
+
+    @Test
+    public void shouldExcludeNestedManagementPaths() throws IOException, ServletException {
+
+        // given
+        properties.setExcludedPaths(Arrays.asList("/management/**"));
+        instance = new RequestCorrelationFilter(generator, interceptors, properties);
+
+        for ( String uri : Arrays.asList("/management/health", "/management/health/liveness") ) {
+            final MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
+            final MockFilterChain chain = new MockFilterChain();
+
+            // when
+            instance.doFilter(request, new MockHttpServletResponse(), chain);
+
+            // then
+            assertSame(uri, request, chain.getRequest());
+            assertNull(uri, request.getSession(false));
+        }
+    }
+
+    @Test
+    public void shouldStripContextPathBeforeMatching() throws IOException, ServletException {
+
+        // given
+        properties.setExcludedPaths(Arrays.asList("/management/**"));
+        instance = new RequestCorrelationFilter(generator, interceptors, properties);
+        final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/app/management/health");
+        request.setContextPath("/app");
+        final MockFilterChain chain = new MockFilterChain();
+
+        // when
+        instance.doFilter(request, new MockHttpServletResponse(), chain);
+
+        // then
+        assertSame(request, chain.getRequest());
+        assertNull(request.getSession(false));
+    }
+
+    @Test
+    public void shouldExcludeWhenAnyPatternMatches() throws IOException, ServletException {
+
+        // given
+        properties.setExcludedPaths(Arrays.asList("/management/**", "/status", "/static/*.css"));
+        instance = new RequestCorrelationFilter(generator, interceptors, properties);
+
+        for ( String uri : Arrays.asList("/management/health", "/status", "/static/site.css") ) {
+            final MockHttpServletRequest request = new MockHttpServletRequest("GET", uri);
+            final MockFilterChain chain = new MockFilterChain();
+
+            // when
+            instance.doFilter(request, new MockHttpServletResponse(), chain);
+
+            // then
+            assertSame(uri, request, chain.getRequest());
+        }
+    }
+
+    @Test
+    public void shouldExcludeNothingByDefault() throws IOException, ServletException {
+
+        // given
+        final MockHttpServletRequest request = new MockHttpServletRequest("GET", "/management/health");
+        final MockFilterChain chain = new MockFilterChain();
+
+        // when
+        instance.doFilter(request, new MockHttpServletResponse(), chain);
+
+        // then
+        assertNotSame(request, chain.getRequest());
+        assertNotNull(request.getAttribute(RequestCorrelationConsts.ATTRIBUTE_NAME));
     }
 }
