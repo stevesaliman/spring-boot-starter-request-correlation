@@ -11,6 +11,7 @@ buildscript {
 plugins {
     id "com.github.hierynomus.license" version "0.11.0"
     id 'com.github.kt3k.coveralls' version '2.4.0'
+    id "com.vanniktech.maven.publish" version "0.32.0"
 }
 
 apply plugin: 'java-library'
@@ -18,7 +19,6 @@ apply plugin: "jacoco"
 apply plugin: 'idea'
 
 apply from: 'license.gradle'
-apply from: 'release.gradle'
 
 apply plugin: 'pmd'
 
@@ -29,6 +29,9 @@ sourceCompatibility = 17
 // Release version that won't conflict with the bintray plugin
 group = "net.saliman"
 archivesBaseName = "spring-boot-starter-request-correlation"
+
+// Must come after group and archivesBaseName are set, since the publishing config reads them.
+apply from: 'release.gradle'
 
 // Java 17 started getting a lot pickier about opening classes to other classes.  Tests will need
 // some "opens" to work properly.
